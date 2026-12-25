@@ -118,15 +118,19 @@ let room=null,roomDead=false,me=null,mate=null,host=false,ready=0,seq=0,sentAt=0
 const net=()=>mode==='net',guest=()=>net()&&!host,seat=()=>(host?0:1)^(S.swap?1:0);
 /* Outside Claude there is no room, so net.js connects the phones by room code. */
 const WEB=!window.claude?.use,ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789',clean=v=>String(v).toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5);
-let joining=false,code=WEB?clean(location.hash.slice(1)):'',err='',lib=null;
-const ERR={missing:'找不到這個房間。請確認房號，並請對方停在等待畫面。',taken:'房號剛好被用走了，請再開一次。',full:'這個浴桶已經坐滿兩個人了。',network:'連不上對方。請檢查網路，兩支手機連同一個 Wi-Fi 通常最順。',lib:'連線元件載入失敗，請重新整理頁面。'};
+let note='',code=WEB?clean(location.hash.slice(1)):'',err='',lib=null;
+const ERR={full:'這個浴桶已經坐滿兩個人了。',network:'這個瀏覽器無法連線，請改用 Safari 或 Chrome 打開。',lib:'連線元件載入失敗，請檢查網路再試一次。',moved:'已在另一個分頁繼續這個房間。'};
+const NOTE={offline:'網路不太穩，正在重新連線…',blocked:'找到對方了，但兩邊的網路無法直接連線。請兩支手機連同一個 Wi-Fi，或一人開熱點給另一人用，會自動再試。'};
+/* one tab per room: a newer tab takes over, and a page reloaded by the phone rejoins by itself */
+const TAB=Math.random().toString(36).slice(2),setHash=h=>{try{history.replaceState(null,'',location.pathname+location.search+(h?'#'+h:''))}catch{}};
+addEventListener('storage',e=>{if(e.key!=='tub.room'||!room||!e.newValue)return;let v;try{v=JSON.parse(e.newValue)}catch{return}if(v?.code===code&&v.tab!==TAB){hangUp();mode='code';err=ERR.moved;ui()}});
 const script=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.append(e)});
 function hangUp(){room?.close?.();if(WEB)room=null;ready=0;mate=null}
-async function webJoin(create){err='';joining=!create;if(create)code=Array.from(crypto.getRandomValues(new Uint8Array(5)),v=>ABC[v%ABC.length]).join('');else{code=clean($('code').value);if(code.length<5){err='房號是 5 個字。';ui();return}}
- mode='wait';S=fresh(pick,3);ui();try{await(lib??=script('vendor/peerjs.min.js').then(()=>script('net.js')))}catch{lib=null;err=ERR.lib;mode='code';ui();return}
- if(mode!=='wait')return;hangUp();online=true;cmds=[];ready=Date.now();const r=room=TubNet.open({code,create,onError:e=>{if(room!==r)return;hangUp();err=ERR[e]||ERR.network;mode='code';ui()}});
+async function webJoin(create){err=note='';if(create===true)code=Array.from(crypto.getRandomValues(new Uint8Array(5)),v=>ABC[v%ABC.length]).join('');else if(create===false)code=clean($('code').value);if(code.length<5){err='房號是 5 個字。';ui();return}
+ mode='wait';S=fresh(pick,3);ui();try{await(lib??=script('vendor/peerjs.min.js').then(()=>script('net.js?v=2')))}catch{lib=null;err=ERR.lib;mode='code';ui();return}
+ if(mode!=='wait')return;hangUp();setHash(code);store.set('room',{code,tab:TAB,t:Date.now()});online=true;cmds=[];ready=Date.now();const r=room=TubNet.open({code,onStatus:k=>{if(room===r){note=NOTE[k]||'';ui()}},onError:e=>{if(room!==r)return;hangUp();store.set('room',null);err=ERR[e]||ERR.network;mode='code';ui()}});
  r.onPeers(c=>peers(c.peers));r.onConnection(v=>{online=v;ui()});put({rd:ready,in:{...mine},cm:cmds,hid:false});peers(r.peers())}
-async function boot(){if(WEB){if(code)mode='code';ui();return}try{room=window.claude?.use?await window.claude.use('room'):null}catch{room=null}
+async function boot(){if(WEB){const last=store.get('room',null);if(code.length===5&&last?.code===code&&Date.now()-num(last.t)<36e5)webJoin();else{if(code)mode='code';ui()}return}try{room=window.claude?.use?await window.claude.use('room'):null}catch{room=null}
  if(!room){roomDead=true;ui();return}
  const end=()=>{roomDead=true;room=null;if(net()||mode==='wait')mode='menu';ui()};
  room.onPeers(c=>peers(c.peers),end);room.onConnection(v=>{online=v;ui()},end);ui()}
@@ -247,15 +251,14 @@ function tub(){x.save();x.translate(S.x,-S.d);oval(5,8,27,38,'#0b3f4a55',S.a);x.
  x.save();x.translate(9.5,1);oval(0,7,8.5,11,'#e9edf0');x.fillStyle='#ff8a1f';x.beginPath();x.ellipse(0,-10,4.5,6,0,0,7);x.fill();disc(0,-1,8.3,'#fff');disc(-4.6,-5,1.6,'#222');disc(4.6,-5,1.6,'#222');oval(0,2.5,8,6.5,'#5fb4ea');for(const a of[-6,-2,2,6])disc(a,-2.4,2.2,'#a5d9f8');x.restore();x.restore()}
 /* ---------- interface ---------- */
 let key='';const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-function ui(){const inG=mode==='local'||net(),ph=S.phase,k=[mode,ph,S.lv,S.max,S.swap,host,roomDead,!!room,pick,online,paused,err,code].join();
+function ui(){const inG=mode==='local'||net(),ph=S.phase,k=[mode,ph,S.lv,S.max,S.swap,host,roomDead,!!room,pick,online,paused,err,note,code].join();
  $('hp').textContent='♥'.repeat(Math.max(0,S.hp))+'♡'.repeat(Math.max(0,S.max-S.hp));if(k===key)return;key=k;
  const play=inG&&(ph==='play'||ph==='count');$('title').hidden=mode!=='menu'&&mode!=='code';$('hud').hidden=!inG||ph==='ready'||ph==='sync';$('pad').hidden=!play;$('say').hidden=!play||!net();$('name').textContent=(S.lv+1)+'. '+LV[S.lv].n;
  if(play){const sd=(i,one)=>`<div class="side ${i?'R':'L'} ${one?'one':''}"><p>${one?'你是':''}${NAME[i]}，划${i?'右':'左'}邊</p><button class="row f" data-r="${i},1">往前划<small>浴桶往${i?'左':'右'}轉</small></button><div><button class="row b" data-r="${i},-1">倒退</button><button class="g" data-g="${i}">放屁</button></div></div>`;$('pad').innerHTML=net()?sd(seat(),1):sd(0)+sd(1)}
  const sh=$('sheet');sh.hidden=play;if(play)return;let h='';
  if(mode==='menu')h=`<button class="go" data-a="net" ${roomDead?'disabled style="opacity:.5"':''}>兩支手機連線玩</button><button data-a="local">同一支手機一起玩</button><p style="font-size:15px">${roomDead?'這個畫面連不上線。請兩人都登入 Claude，再從分享連結打開；也可以先用同一支手機玩。':'左槳往前划會右轉，右槳往前划會左轉，兩人同時划才走得直。'}</p>`;
- else if(mode==='code')h=`<h2>兩支手機連線</h2>${err?`<p role="alert" style="color:#b01c42">${esc(err)}</p>`:''}<button class="go" data-a="create">開新房間</button><label for="code">或輸入對方的房號</label><div class="two"><input id="code" value="${esc(code)}" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"><button data-a="join">加入</button></div><button data-a="menu">返回</button>`;
- else if(mode==='wait'&&WEB&&joining)h=`<h2>正在加入 ${esc(code)}</h2><p>請等幾秒鐘。</p><button data-a="menu">返回</button>`;
- else if(mode==='wait'&&WEB)h=`<h2>房號 ${esc(code)}</h2><p>把連結傳給對方，或請對方輸入這個房號。等待時請停在這個畫面。</p><button class="go" data-a="copy">複製邀請連結</button><button data-a="menu">返回</button>`;
+ else if(mode==='code'){const inv=code.length===5;h=`<h2>${inv?'加入房間':'兩支手機連線'}</h2>${err?`<p role="alert" style="color:#b01c42">${esc(err)}</p>`:''}${inv?'':'<button class="go" data-a="create">開新房間</button><label for="code">或輸入對方的房號</label>'}<div class="two"><input id="code" aria-label="房號" value="${esc(code)}" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"><button data-a="join" ${inv?'class="go"':''}>加入</button></div>${inv?'<button data-a="create">改開新房間</button>':''}<button data-a="menu">返回</button>`}
+ else if(mode==='wait'&&WEB)h=`<h2>房號 ${esc(code)}</h2><p>${note?esc(note):'等對方進來。把連結傳給對方，或請對方輸入這個房號；誰先到都可以，連上就能一起選關。'}</p><p style="font-size:15px">可以切去 LINE 傳連結，傳完記得回到這個畫面。</p><button class="go" data-a="copy">複製邀請連結</button><button data-a="menu">返回</button>`;
  else if(mode==='wait')h=`<h2>等另一支手機上船</h2><p>${!room?'正在連線…':online?'請對方用自己的 Claude 帳號打開同一個連結，再按「兩支手機連線玩」。':'連線中斷，正在重新連線…'}</p><claude-share></claude-share><button data-a="menu">返回</button>`;
  else if(mode==='full')h=`<h2>浴桶坐滿了</h2><p>已經有兩個人在玩了。</p><button data-a="menu">返回</button>`;
  else if(ph==='sync')h='<h2>上船中…</h2>';
@@ -267,10 +270,10 @@ $('say').innerHTML=['左划','右划','停','一二划','怪你'].map((s,i)=>`<b
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;audio();const a=b.dataset.a,v=+b.dataset.v||0;
  if(a==='net'&&WEB){err='';mode='code'}
  else if(a==='create'||a==='join'){webJoin(a==='create');return}
- else if(a==='copy'){const u=location.href.split('#')[0]+'#'+code;(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>{b.textContent='已複製，貼給對方吧'},()=>{b.textContent='複製失敗，請直接告訴對方房號'});return}
+ else if(a==='copy'){const u=location.origin+location.pathname+'?openExternalBrowser=1#'+code;(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>{b.textContent='已複製，貼給對方吧'},()=>{b.textContent='複製失敗，請直接告訴對方房號'});return}
  else if(a==='net'){mode='wait';S=fresh(pick,3);ready=Date.now();put({rd:ready,in:{...mine},cm:cmds,hid:false});if(room)peers(room.peers())}
  else if(a==='local'){mode='local';S=fresh(pick,3)}
- else if(a==='menu'){if(ready)put({rd:null,g:null});if(WEB)hangUp();ready=0;mate=null;mode='menu';S=fresh(1,3);S.phase='count'}
+ else if(a==='menu'){if(ready)put({rd:null,g:null});if(WEB){hangUp();store.set('room',null);setHash('');code='';err=note=''}ready=0;mate=null;mode='menu';S=fresh(1,3);S.phase='count'}
  else if(a==='start'&&S.phase==='dead'&&S.pt<.5)return;
  else act(a,v,net()?seat():0);
  if(a==='start'||a==='pick')store.set('lv',v);ui()});
