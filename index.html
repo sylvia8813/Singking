@@ -74,7 +74,7 @@ function river(L,d){const p=L.p;let i=0;d=clamp(d,0,L.len);while(i<p.length-2&&d
 const at=(L,o)=>{const r=river(L,o[0]);return{x:r.x+r.h*o[1],d:o[0]}},
  puffAt=(L,o,t)=>{const r=river(L,o[0]);return{x:r.x+r.h*o[1]*Math.sin(t*o[2]+o[0]),d:o[0]}};
 /* ---------- simulation, fixed 60 Hz, only ever run by the host or in shared-phone mode ---------- */
-const EDGE=9,R=16,COOL=.36,DT=1/60;
+const EDGE=9,R=16,COOL=.15,DT=1/60;
 function fresh(lv,max){return{phase:'ready',lv,max,hp:max,x:0,d:30,a:0,vx:0,vd:0,w:0,t:0,inv:0,soap:0,n:[0,0],kind:[1,1],cool:[0,0],last:[-9,-9],row:[0,0],sync:0,tries:0,swap:false,pt:0,ev:0,ek:'',why:'',who:0,say:[0,0],sn:[0,0],fart:[0,0]}}
 const event=(s,k)=>{s.ev++;s.ek=k};
 function start(s,lv){const sameLevel=lv===s.lv&&s.phase!=='win';Object.assign(s,fresh(lv,s.max),{phase:'count',pt:0,tries:(sameLevel?s.tries:0)+1,swap:s.swap,n:s.n,ev:s.ev,say:s.say,sn:s.sn,fart:s.fart})}
@@ -82,8 +82,9 @@ function start(s,lv){const sameLevel=lv===s.lv&&s.phase!=='win';Object.assign(s,
 function fart(s,side){if(s.phase!=='play')return;const p=52*clamp(1-Math.hypot(s.vx,s.vd)/200,0,1);s.fart[side]++;s.who=side;s.vx+=Math.sin(s.a)*p;s.vd+=Math.cos(s.a)*p;s.w=clamp(s.w+(side?-.75:.75),-3.2,3.2)}
 function stroke(s,side,dir){if(s.phase!=='play'||s.cool[side]>0)return false;
  s.cool[side]=COOL;s.n[side]++;s.kind[side]=dir;s.row[side]++;s.who=side;
- let p=23*dir;if(dir>0&&s.t-s.last[1-side]<.2&&s.kind[1-side]>0){p+=12;s.sync++;event(s,'sync')}
- s.last[side]=s.t;s.vx+=Math.sin(s.a)*p;s.vd+=Math.cos(s.a)*p;s.w+=(side?-1:1)*dir*.82;return true}
+ const along=(s.vx*Math.sin(s.a)+s.vd*Math.cos(s.a))*dir;let p=18*dir;if(dir>0&&s.t-s.last[1-side]<.13&&s.kind[1-side]>0){p+=8;s.sync++;event(s,'sync')}
+ /* quick strokes are weaker at speed, so mashing is lively without running away */
+ p*=clamp(1.25-along/170,.12,1);s.last[side]=s.t;s.vx+=Math.sin(s.a)*p;s.vd+=Math.cos(s.a)*p;s.w+=(side?-1:1)*dir*.55;return true}
 function hurt(s,why){if(s.inv>0)return;s.hp--;s.inv=1.5;s.why=why;event(s,'hit');if(s.hp<=0){s.phase='dead';s.pt=0;event(s,'dead')}}
 function step(s){const L=LV[s.lv];s.pt+=DT;if(s.phase==='count'){if(s.pt>2.4){s.phase='play';s.pt=0;event(s,'go')}return}
  if(s.phase!=='play')return;
@@ -143,7 +144,7 @@ function peers(ps){me=ps.find(p=>p.sameTab)||me;if(!ready||!me)return;
  if(mate!==m.peer||host!==(i===0)||mode!=='net'){mate=m.peer;host=i===0;mode='net';buf=[];got=null;seen=0;const mx=S.max;S=fresh(pick,mx);if(!host)S.phase='sync'}
  if(host)fromGuest(pr);else fromHost(pr.g);ui()}
 function fromGuest(p){const f=num(p.in?.f),b=num(p.in?.b),cs=Array.isArray(p.cm)?p.cm:[];if(!got){got={f,b};seen=Math.max(0,...cs.map(c=>num(c?.n)));return}
- const sd=1-seat();if(f>got.f)q[sd]=1;else if(b>got.b)q[sd]=-1;got={f,b};
+ const sd=1-seat();for(let i=0;i<Math.min(3,f-got.f);i++)push(sd,1);for(let i=0;i<Math.min(3,b-got.b);i++)push(sd,-1);got={f,b};
  for(const c of cs)if(c&&num(c.n)>seen){seen=c.n;act(String(c.k),num(c.v),sd)}}
 const PH=['ready','count','play','dead','win'],EK=['','sync','hit','dead','soap','win','go'],WHY=['','荊棘','石頭','河豚'];
 function pack(){const r=(v,p=100)=>Math.round(v*p)/p,s=S;return{q:++seq,p:PH.indexOf(s.phase),l:s.lv,m:s.max,h:s.hp,v:[r(s.x),r(s.d),r(s.a,1e3),r(s.vx),r(s.vd),r(s.w,1e3),r(s.t,1e3),r(s.inv),r(s.pt)],s:s.soap,n:s.n,k:s.kind,r:s.row,y:s.sync,c:s.tries,z:s.swap?1:0,e:[s.ev,EK.indexOf(s.ek)],o:[WHY.indexOf(s.why),s.who],sy:s.say,sn:s.sn,fa:s.fart}}
@@ -155,9 +156,9 @@ function smooth(){const now=performance.now()-90;if(!buf.length)return;let i=buf
  if(b)v=a.v.map((x,j)=>x+(b.v[j]-x)*clamp((now-a.at)/(b.at-a.at||1),0,1));else{const e=S.phase==='play'?clamp((now-a.at)/1000,0,.2):0;v=[...a.v];v[0]+=v[3]*e;v[1]+=v[4]*e;v[2]+=v[5]*e;v[6]+=e}
  [S.x,S.d,S.a,S.vx,S.vd,S.w,S.t,S.inv,S.pt]=v}
 /* ---------- actions ---------- */
-const q=[0,0];
+const q=[[],[]],push=(i,d)=>{if(q[i].length&&q[i][0]!==d)q[i]=[];if(q[i].length<3)q[i].push(d)};
 function act(k,v,side=0){if(guest()){cmds.push({n:++cn,k,v});cmds=cmds.slice(-5);put({cm:cmds});return}
- if(k==='start'){start(S,clamp(Math.trunc(v),0,5));q[0]=q[1]=0}
+ if(k==='start'){start(S,clamp(Math.trunc(v),0,5));q[0]=[];q[1]=[]}
  else if(k==='lobby'){pick=S.lv;S.phase='ready';S.tries=0}
  else if(k==='pick'&&S.phase==='ready'){S.lv=pick=clamp(Math.trunc(v),0,5)}
  else if(k==='swap'&&S.phase==='ready')S.swap=!S.swap
@@ -166,7 +167,7 @@ function act(k,v,side=0){if(guest()){cmds.push({n:++cn,k,v});cmds=cmds.slice(-5)
  else if(k==='say'){S.say[side]=clamp(Math.trunc(v),0,4);S.sn[side]++}
  sentAt=0;ui()}
 function rowBtn(side,dir){audio();if(S.phase!=='play'||paused)return;
- if(guest()){const n=performance.now();if(n<myCool)return;myCool=n+COOL*1000;mine[dir>0?'f':'b']++;put({in:{...mine}});paddle(side,dir)}else q[side]=dir}
+ if(guest()){const n=performance.now();if(n<myCool)return;myCool=n+COOL*1000;mine[dir>0?'f':'b']++;put({in:{...mine}});paddle(side,dir)}else if(q[side].length<1||q[side][0]!==dir)push(side,dir)}
 /* ---------- sound: everything is synthesised here, no audio files ---------- */
 let ac=null,noise=null,out=null,song=null,beat=0,nextT=0;
 const hz=n=>440*2**((n-69)/12);
@@ -242,7 +243,7 @@ function draw(dt){clock+=dt;const L=LV[S.lv],pan=mode==='menu'||mode==='wait'||m
  for(const i of[0,1])if(bub[i]>0){bub[i]-=dt;const s=SHOUT[S.say[i]];x.font='17px "LXGW Marker Gothic",sans-serif';x.textAlign='center';const w=x.measureText(s).width+22,bx=S.x+(i?1:-1)*(w/2+8),by=-S.d-70;x.fillStyle=i?'#ffd23c':'#fff8e6';x.beginPath();x.roundRect(bx-w/2,by-17,w,34,14);x.fill();x.beginPath();x.moveTo(S.x+(i?14:-14),by+14);x.lineTo(S.x+(i?8:-8),by+32);x.lineTo(S.x+(i?30:-30),by+14);x.fill();x.fillStyle='#123a35';x.fillText(s,bx,by+6)}
  x.restore()}
 function tub(){x.save();x.translate(S.x,-S.d);oval(5,8,27,38,'#0b3f4a55',S.a);x.rotate(S.a);if(S.phase==='play'&&S.inv>0&&Math.floor(clock*12)%2)x.globalAlpha=.45;
- for(const i of[0,1]){const g=i?1:-1;pads[i]=Math.max(0,pads[i]-1/22);const u=pads[i],sw=u?Math.cos(u*Math.PI)*-.75*pd[i]:.15;x.save();x.translate(g*17,-2);x.scale(g,1);x.rotate(-sw*1);x.fillStyle='#8a5426';x.fillRect(-4,-2.5,30,5);x.fillStyle=i?'#ffd23c':'#e4325a';x.beginPath();x.roundRect(23,-7,18,14,6);x.fill();x.restore()}
+ for(const i of[0,1]){const g=i?1:-1;pads[i]=Math.max(0,pads[i]-1/11);const u=pads[i],sw=u?Math.cos(u*Math.PI)*-.75*pd[i]:.15;x.save();x.translate(g*17,-2);x.scale(g,1);x.rotate(-sw*1);x.fillStyle='#8a5426';x.fillRect(-4,-2.5,30,5);x.fillStyle=i?'#ffd23c':'#e4325a';x.beginPath();x.roundRect(23,-7,18,14,6);x.fill();x.restore()}
  oval(0,0,25,36,'#7d4820');oval(0,0,22.5,33.5,'#dd9c52');x.strokeStyle='#a9692f';x.lineWidth=1.5;for(let i=0;i<18;i++){const a=i*.349;x.beginPath();x.moveTo(Math.cos(a)*19,Math.sin(a)*30);x.lineTo(Math.cos(a)*24,Math.sin(a)*35);x.stroke()}
  oval(0,0,18.5,29,'#7fdcd8');for(const b of[[-9,17,5],[-2,21,6],[6,18,5],[11,13,3.5],[-12,-17,4],[3,-23,4.5]])disc(...b,'#ffffffd9');
  /* capybara with a towel */
@@ -280,7 +281,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
 $('quit').onclick=()=>act('lobby',0);
 const sndUi=()=>$('snd').textContent=['有聲','音效','靜音'][snd];sndUi();$('snd').onclick=()=>{snd=(snd+1)%3;store.set('snd',snd);sndUi();if(snd===2)ac?.suspend().catch(()=>{});else audio()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)ac?.suspend().catch(()=>{});else audio()});
-$('pad').addEventListener('pointerdown',e=>{const z=e.target.closest('[data-g]');if(z){e.preventDefault();audio();z.classList.add('on');setTimeout(()=>z.classList.remove('on'),110);if(!paused)act('fart',0,+z.dataset.g);return}const b=e.target.closest('[data-r]');if(!b)return;e.preventDefault();const[s,d]=b.dataset.r.split(',').map(Number);b.classList.add('on');setTimeout(()=>b.classList.remove('on'),130);rowBtn(s,d)});
+$('pad').addEventListener('pointerdown',e=>{const z=e.target.closest('[data-g]');if(z){e.preventDefault();audio();z.classList.add('on');setTimeout(()=>z.classList.remove('on'),110);if(!paused)act('fart',0,+z.dataset.g);return}const b=e.target.closest('[data-r]');if(!b)return;e.preventDefault();const[s,d]=b.dataset.r.split(',').map(Number);b.classList.add('on');setTimeout(()=>b.classList.remove('on'),80);rowBtn(s,d)});
 for(const t of['touchstart','contextmenu'])$('pad').addEventListener(t,e=>e.preventDefault(),{passive:false});
 const GKEY={KeyE:0,Slash:1},KEY={KeyW:[0,1],KeyS:[0,-1],ArrowUp:[1,1],ArrowDown:[1,-1]};
 addEventListener('keydown',e=>{if(e.code in GKEY&&!e.repeat&&S.phase==='play'&&!paused&&(mode==='local'||net())){act('fart',0,net()?seat():GKEY[e.code]);return}const k=KEY[e.code];if(!k||e.repeat||e.target.tagName==='INPUT'||S.phase!=='play'||mode==='menu')return;e.preventDefault();rowBtn(net()?seat():k[0],k[1])});
@@ -290,7 +291,7 @@ let prev=performance.now(),acc=0;
 function tick(now){const dt=Math.min(.1,(now-prev)/1000);prev=now;const run=!guest();
  paused=net()&&(mateHid||!online||(guest()&&buf.length>0&&now-buf.at(-1).at>2500));
  if(run&&!paused&&mode!=='wait'&&mode!=='full'&&mode!=='code'){acc+=dt;while(acc>=DT){acc-=DT;if(mode==='menu'){bot(S);if(S.phase==='dead'||S.phase==='win'){S=fresh((S.lv+1)%6,3);S.phase='count'}}
-   for(const i of[0,1])if(q[i]&&S.cool[i]<=0){stroke(S,i,q[i]);q[i]=0}step(S)}}
+   for(const i of[0,1])if(q[i].length&&S.cool[i]<=0)stroke(S,i,q[i].shift());step(S)}}
  if(guest())smooth();
  if(net()&&host&&now-sentAt>(S.phase==='play'||S.phase==='count'?50:300)){sentAt=now;put({g:pack()})}
  react();draw(dt);ui();const show=mode==='local'||net();
