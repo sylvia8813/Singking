@@ -27,7 +27,7 @@ button:active{transform:translateY(2px)}
 .row{touch-action:none;font-size:22px;border-radius:24px;box-shadow:0 6px 0 #0004;min-height:92px;line-height:1.15}
 .row small{display:block;font-size:13px}
 .row.b{min-height:60px;font-size:18px;background:var(--paper)}.one .f{min-height:124px}
-.L .f{background:var(--cap);color:#fff}.R .f{background:var(--duck)}.g{touch-action:none;background:#b7e36a;font-size:18px;box-shadow:0 5px 0 #0004}.g:disabled{opacity:.45}.side>div{display:grid;gap:8px;grid-template-columns:1fr 1fr}.side.one>div{order:1;grid-template-columns:1fr}.side.one .f{order:2}.side>div button{min-height:56px;padding:4px}
+.L .f{background:var(--cap);color:#fff}.R .f{background:var(--duck)}.g{touch-action:none;background:#b7e36a;font-size:18px;box-shadow:0 5px 0 #0004}.g.on{transform:translateY(4px);box-shadow:0 1px 0 #0004}.side>div{display:grid;gap:8px;grid-template-columns:1fr 1fr}.side.one>div{order:1;grid-template-columns:1fr}.side.one .f{order:2}.side>div button{min-height:56px;padding:4px}
 .row.on{transform:translateY(5px);box-shadow:0 1px 0 #0004}
 #say{position:absolute;left:12px;right:12px;bottom:calc(178px + var(--b));max-width:736px;margin:auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 #say button{min-height:44px;font-size:15px;padding:4px 2px;background:#fff8e6d9}
@@ -75,11 +75,11 @@ const at=(L,o)=>{const r=river(L,o[0]);return{x:r.x+r.h*o[1],d:o[0]}},
  puffAt=(L,o,t)=>{const r=river(L,o[0]);return{x:r.x+r.h*o[1]*Math.sin(t*o[2]+o[0]),d:o[0]}};
 /* ---------- simulation, fixed 60 Hz, only ever run by the host or in shared-phone mode ---------- */
 const EDGE=9,R=16,COOL=.36,DT=1/60;
-function fresh(lv,max){return{phase:'ready',lv,max,hp:max,x:0,d:30,a:0,vx:0,vd:0,w:0,t:0,inv:0,soap:0,n:[0,0],kind:[1,1],cool:[0,0],last:[-9,-9],row:[0,0],sync:0,tries:0,swap:false,pt:0,ev:0,ek:'',why:'',who:0,say:[0,0],sn:[0,0],fart:[0,0],fc:[0,0]}}
+function fresh(lv,max){return{phase:'ready',lv,max,hp:max,x:0,d:30,a:0,vx:0,vd:0,w:0,t:0,inv:0,soap:0,n:[0,0],kind:[1,1],cool:[0,0],last:[-9,-9],row:[0,0],sync:0,tries:0,swap:false,pt:0,ev:0,ek:'',why:'',who:0,say:[0,0],sn:[0,0],fart:[0,0]}}
 const event=(s,k)=>{s.ev++;s.ek=k};
 function start(s,lv){const sameLevel=lv===s.lv&&s.phase!=='win';Object.assign(s,fresh(lv,s.max),{phase:'count',pt:0,tries:(sameLevel?s.tries:0)+1,swap:s.swap,n:s.n,ev:s.ev,say:s.say,sn:s.sn,fart:s.fart})}
-const GAS=5;
-function fart(s,side){if(s.phase!=='play'||s.fc[side]>0)return;s.fc[side]=GAS;s.fart[side]++;s.who=side;s.vx+=Math.sin(s.a)*52;s.vd+=Math.cos(s.a)*52;s.w+=side?-.75:.75}
+/* no cooldown: the shove fades as the tub speeds up, so mashing stays funny but controllable */
+function fart(s,side){if(s.phase!=='play')return;const p=52*clamp(1-Math.hypot(s.vx,s.vd)/200,0,1);s.fart[side]++;s.who=side;s.vx+=Math.sin(s.a)*p;s.vd+=Math.cos(s.a)*p;s.w=clamp(s.w+(side?-.75:.75),-3.2,3.2)}
 function stroke(s,side,dir){if(s.phase!=='play'||s.cool[side]>0)return false;
  s.cool[side]=COOL;s.n[side]++;s.kind[side]=dir;s.row[side]++;s.who=side;
  let p=23*dir;if(dir>0&&s.t-s.last[1-side]<.2&&s.kind[1-side]>0){p+=12;s.sync++;event(s,'sync')}
@@ -87,7 +87,7 @@ function stroke(s,side,dir){if(s.phase!=='play'||s.cool[side]>0)return false;
 function hurt(s,why){if(s.inv>0)return;s.hp--;s.inv=1.5;s.why=why;event(s,'hit');if(s.hp<=0){s.phase='dead';s.pt=0;event(s,'dead')}}
 function step(s){const L=LV[s.lv];s.pt+=DT;if(s.phase==='count'){if(s.pt>2.4){s.phase='play';s.pt=0;event(s,'go')}return}
  if(s.phase!=='play')return;
- s.t+=DT;s.inv=Math.max(0,s.inv-DT);for(const i of[0,1]){s.cool[i]=Math.max(0,s.cool[i]-DT);s.fc[i]=Math.max(0,s.fc[i]-DT)}
+ s.t+=DT;s.inv=Math.max(0,s.inv-DT);for(const i of[0,1])s.cool[i]=Math.max(0,s.cool[i]-DT);
  const r=river(L,s.d),fx=r.k*L.flow,fd=L.flow,sn=Math.sin(s.a),cs=Math.cos(s.a);
  let rx=s.vx-fx,rd=s.vd-fd,f=rx*sn+rd*cs,l=rx*cs-rd*sn;f*=1-1.1*DT;l*=1-3.2*DT;s.vx=fx+f*sn+l*cs;s.vd=fd+f*cs-l*sn;s.w*=1-2.6*DT;
  for(const o of L.whirl){const c=at(L,o),dx=c.x-s.x,dd=c.d-s.d,q=Math.hypot(dx,dd);if(q<o[2]+20&&q>1){const k=1-q/(o[2]+20);s.vx+=dx/q*95*k*DT;s.vd+=dd/q*95*k*DT;s.w+=2.6*k*DT}}
@@ -166,7 +166,7 @@ function rowBtn(side,dir){audio();if(S.phase!=='play'||paused)return;
 /* ---------- sound: everything is synthesised here, no audio files ---------- */
 let ac=null,noise=null,out=null,song=null,beat=0,nextT=0;
 const hz=n=>440*2**((n-69)/12);
-function audio(){if(snd===2)return;try{if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();out=ac.createDynamicsCompressor();const m=ac.createGain();m.gain.value=.9;out.connect(m).connect(ac.destination);song=ac.createGain();song.connect(out);
+function audio(){if(snd===2)return;try{if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();out=ac.createDynamicsCompressor();const m=ac.createGain();m.gain.value=.7;out.connect(m).connect(ac.destination);song=ac.createGain();song.connect(out);
   noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}if(ac.state!=='running')ac.resume().catch(()=>{});song.gain.setTargetAtTime(snd?0:.5,ac.currentTime,.05)}catch{}}
 const live=()=>ac&&ac.state==='running'&&snd<2;
 function env(v,t,len,to=out){const g=ac.createGain();g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(v,t+.006);g.gain.exponentialRampToValueAtTime(.001,t+len);g.connect(to);return g}
@@ -189,16 +189,16 @@ setInterval(()=>{if(!live()||snd||document.hidden){nextT=0;return}const now=ac.c
   if(i%4===0)tone(hz(b-24+(i%8?7:0)),.26,'sine',.34,w,hz(b-24+(i%8?7:0)),song);if(i%4===2)for(const c of[0,MINOR[bar]?3:4,7])tone(hz(b+c),.1,'square',.025,w,hz(b+c),song);
   if(play||off)hiss(7000,5000,.04,off?.07:.04,w,song);if(i%8===4&&play)hiss(1800,900,.1,.16,w,song);if(i===63&&play)tone(95,.2,'sawtooth',.12,w,60,song);beat++;nextT+=len}},80);
 /* ---------- drawing ---------- */
-const cv=$('c'),x=cv.getContext('2d'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;let W=0,H=0,Z=1,cam={x:0,d:0},pads=[0,0],pd=[1,1],oldN=[0,0],oldEv=0,oldSn=[0,0],oldFa=[0,0],gasAt=[-1e9,-1e9],gurgle=0,tock=0,bub=[0,0],fx=[],shake=0,clock=0,sync=0;
+const cv=$('c'),x=cv.getContext('2d'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;let W=0,H=0,Z=1,cam={x:0,d:0},pads=[0,0],pd=[1,1],oldN=[0,0],oldEv=0,oldSn=[0,0],oldFa=[0,0],gurgle=0,tock=0,bub=[0,0],fx=[],shake=0,clock=0,sync=0;
 function size(){const r=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*r;cv.height=H*r;x.setTransform(r,0,0,r,0,0);Z=Math.max(W/440,Math.min(W/340,H/640))}
 addEventListener('resize',size);size();
 const hash=n=>{const v=Math.sin(n*127.1)*43758.5453;return v-Math.floor(v)},disc=(a,b,r,c)=>{x.fillStyle=c;x.beginPath();x.arc(a,b,r,0,7);x.fill()},oval=(a,b,r,s,c,t=0)=>{x.fillStyle=c;x.beginPath();x.ellipse(a,b,r,s,t,0,7);x.fill()};
 function paddle(side,dir){pads[side]=1;pd[side]=dir;splash(side?900:650);const g=side?1:-1,c=Math.cos(S.a),n=Math.sin(S.a);for(let i=0;i<6;i++)fx.push({x:S.x+c*g*34,d:S.d-n*g*34,vx:(Math.random()-.5)*60,vd:-dir*30+(Math.random()-.5)*50,l:.5,c:'#e9fffb',r:3})}
 /* bath bubbles burst out behind the tub */
-function puffs(side){const g=side?1:-1,c=Math.cos(S.a),n=Math.sin(S.a);for(let i=0;i<22;i++){const b=g*9+(Math.random()-.5)*16,v=60+Math.random()*110,z=(Math.random()-.5)*70;fx.push({x:S.x-n*34+c*b,d:S.d-c*34-n*b,vx:-n*v+c*z,vd:-c*v-n*z,l:.6+Math.random()*.7,c:['#d9f7a0','#f4ffe0','#b7e36a'][i%3],r:4+Math.random()*8})}}
+function puffs(side){if(fx.length>320)return;const g=side?1:-1,c=Math.cos(S.a),n=Math.sin(S.a);for(let i=0;i<22;i++){const b=g*9+(Math.random()-.5)*16,v=60+Math.random()*110,z=(Math.random()-.5)*70;fx.push({x:S.x-n*34+c*b,d:S.d-c*34-n*b,vx:-n*v+c*z,vd:-c*v-n*z,l:.6+Math.random()*.7,c:['#d9f7a0','#f4ffe0','#b7e36a'][i%3],r:4+Math.random()*8})}}
 function react(){for(const i of[0,1]){if(S.n[i]!==oldN[i]){if(S.n[i]>oldN[i]&&!(guest()&&i===seat()))paddle(i,S.kind[i]);oldN[i]=S.n[i]}
   if(S.sn[i]!==oldSn[i]){if(S.sn[i]>oldSn[i]){bub[i]=2;voice(i)}oldSn[i]=S.sn[i]}
-  if(S.fart[i]!==oldFa[i]){if(S.fart[i]>oldFa[i]){gasAt[i]=performance.now();toot(S.fart[i]*2+i);puffs(i)}oldFa[i]=S.fart[i]}}
+  if(S.fart[i]!==oldFa[i]){if(S.fart[i]>oldFa[i]){toot(S.fart[i]*2+i);puffs(i)}oldFa[i]=S.fart[i]}}
  if(mode!=='menu'){const c=S.phase==='count'?1+Math.floor(S.pt/.8):0;if(c&&c!==tock)tone(440,.12,'square',.07);tock=c;
   if(S.phase==='play'&&clock>gurgle&&LV[S.lv].whirl.some(o=>{const c=at(LV[S.lv],o);return Math.hypot(c.x-S.x,c.d-S.d)<o[2]+20})){gurgle=clock+.28;tone(180+Math.random()*120,.2,'sine',.16,0,420)}}
  if(S.ev===oldEv)return;const up=S.ev>oldEv;oldEv=S.ev;if(!up||mode==='menu')return;const k=S.ek;
@@ -277,7 +277,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
 $('quit').onclick=()=>act('lobby',0);
 const sndUi=()=>$('snd').textContent=['有聲','音效','靜音'][snd];sndUi();$('snd').onclick=()=>{snd=(snd+1)%3;store.set('snd',snd);sndUi();if(snd===2)ac?.suspend().catch(()=>{});else audio()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)ac?.suspend().catch(()=>{});else audio()});
-$('pad').addEventListener('pointerdown',e=>{const z=e.target.closest('[data-g]');if(z){e.preventDefault();audio();if(!z.disabled&&!paused)act('fart',0,+z.dataset.g);return}const b=e.target.closest('[data-r]');if(!b)return;e.preventDefault();const[s,d]=b.dataset.r.split(',').map(Number);b.classList.add('on');setTimeout(()=>b.classList.remove('on'),130);rowBtn(s,d)});
+$('pad').addEventListener('pointerdown',e=>{const z=e.target.closest('[data-g]');if(z){e.preventDefault();audio();z.classList.add('on');setTimeout(()=>z.classList.remove('on'),110);if(!paused)act('fart',0,+z.dataset.g);return}const b=e.target.closest('[data-r]');if(!b)return;e.preventDefault();const[s,d]=b.dataset.r.split(',').map(Number);b.classList.add('on');setTimeout(()=>b.classList.remove('on'),130);rowBtn(s,d)});
 for(const t of['touchstart','contextmenu'])$('pad').addEventListener(t,e=>e.preventDefault(),{passive:false});
 const GKEY={KeyE:0,Slash:1},KEY={KeyW:[0,1],KeyS:[0,-1],ArrowUp:[1,1],ArrowDown:[1,-1]};
 addEventListener('keydown',e=>{if(e.code in GKEY&&!e.repeat&&S.phase==='play'&&!paused&&(mode==='local'||net())){act('fart',0,net()?seat():GKEY[e.code]);return}const k=KEY[e.code];if(!k||e.repeat||e.target.tagName==='INPUT'||S.phase!=='play'||mode==='menu')return;e.preventDefault();rowBtn(net()?seat():k[0],k[1])});
@@ -292,7 +292,6 @@ function tick(now){const dt=Math.min(.1,(now-prev)/1000);prev=now;const run=!gue
  if(net()&&host&&now-sentAt>(S.phase==='play'||S.phase==='count'?50:300)){sentAt=now;put({g:pack()})}
  react();draw(dt);ui();const show=mode==='local'||net();
  $('msg').textContent=!show?'':paused?'等對方回來…':S.phase==='count'?String(Math.max(1,3-Math.floor(S.pt/.8))):S.phase==='play'&&S.t<1.6?'划！':'';
- for(const z of $('pad').querySelectorAll('[data-g]')){const w=gasAt[+z.dataset.g]+GAS*1000-now,l=w>0&&S.t>.1?Math.ceil(w/1000):0;if(z.disabled!==!!l||l)z.textContent=l?String(l):'放屁';z.disabled=!!l}
  if(show)$('bar').firstChild.style.width=clamp(S.d/LV[S.lv].len,0,1)*100+'%';requestAnimationFrame(tick)}
 window.__tub={LV,fresh,start,step,bot,stroke,river,get audio(){return{ac,out,snd,beat}},toot,get S(){return S},get info(){return{mode,host,seat:seat(),paused,buf:buf.length}}};
 ui();boot();requestAnimationFrame(tick)}
